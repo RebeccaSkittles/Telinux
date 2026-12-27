@@ -11,7 +11,7 @@ ICON_FILE="${SCRIPT_DIR}/telinux-icon-ascii.txt"
 # --- colours ---------------------------------------------------------------
 if [ -t 1 ]; then
   RESET=$'\033[0m'; BOLD=$'\033[1m'; DIM=$'\033[2m'
-  GOLD=$'\033[38;5;214m'; CYAN=$'\033[38;5;51m'; GREY=$'\033[38;5;245m'
+  GOLD=$'\033[1;38;5;220m'; CYAN=$'\033[38;5;51m'; GREY=$'\033[38;5;245m'
   GREEN=$'\033[38;5;114m'
 else
   RESET=''; BOLD=''; DIM=''; GOLD=''; CYAN=''; GREY=''; GREEN=''
@@ -26,11 +26,11 @@ term_size() {
 
 # --- build the icon for the current terminal size --------------------------
 # If the terminal is large enough, use telinux-icon-ascii.txt as-is.
-# Otherwise density-downscale the art to fit (rendered with ░▒▓█ blocks).
+# Otherwise rasterise + downscale it and render with half-block glyphs.
 build_icon() {
   term_size
   local avail_w=$(( COLS - 2 ))
-  local avail_h=$(( ROWS - 9 ))
+  local avail_h=$(( ROWS - 8 ))
   [ "$avail_h" -lt 6 ] && avail_h=6
   [ "$avail_w" -lt 20 ] && avail_w=20
 
@@ -41,10 +41,10 @@ build_icon() {
   done < <(awk -v avail_w="$avail_w" -v avail_h="$avail_h" '
     function dens(c) {
       if (c == " ") return 0;
-      if (index(".,:;~-_`\"'"'"'", c) > 0) return 1;
+      if (index(".,'"'"':;~-_`\"", c) > 0) return 1;
       if (index("=+<>", c) > 0) return 1.8;
-      if (c ~ /[0-9A-Z]/) return 3.2;
-      if (index("$@#%&8Q0O", c) > 0) return 4.2;
+      if (c ~ /[0-9A-Z]/) return 3.4;
+      if (index("$@#%&8Q0O", c) > 0) return 4.5;
       return 2.6;
     }
     {
@@ -56,36 +56,36 @@ build_icon() {
     END {
       H = NR;
       if (H == 0) { print "[ icon missing ]"; exit; }
-      g[0] = " "; g[1] = "░"; g[2] = "▒"; g[3] = "▓"; g[4] = "█";
       s = 1;
       if (W > avail_w) s = avail_w / W;
       if (H * s > avail_h) s = avail_h / H;
       if (s >= 1) { for (y = 1; y <= H; y++) print a[y]; exit; }
-      tw = int(W * s); th = int(H * s);
-      if (tw < 4) tw = 4;
-      if (th < 3) th = 3;
-      for (y = 1; y <= H; y++) {
-        l = a[y]; n = length(l);
-        for (x = 1; x <= W; x++) {
-          c = (x <= n) ? substr(l, x, 1) : " ";
-          d[y, x] = dens(c);
-        }
-      }
-      for (ty = 0; ty < th; ty++) {
-        y0 = ty * H / th; y1 = (ty + 1) * H / th;
-        row = "";
+      th = int(H * s);
+      tw = int(W * s * 1.6);
+      if (tw > avail_w) tw = avail_w;
+      if (tw < 6) tw = 6;
+      if (th < 4) th = 4;
+      ph = th * 2;
+      for (py = 0; py < ph; py++) {
+        y0 = py * H / ph; y1 = (py + 1) * H / ph;
         for (tx = 0; tx < tw; tx++) {
           x0 = tx * W / tw; x1 = (tx + 1) * W / tw;
           tot = 0; cnt = 0;
           for (yy = int(y0) + 1; yy <= int(y1 + 0.999999) && yy <= H; yy++)
             for (xx = int(x0) + 1; xx <= int(x1 + 0.999999) && xx <= W; xx++) {
-              tot += d[yy, xx]; cnt++;
+              tot += dens(substr(a[yy], xx, 1)); cnt++;
             }
-          v = cnt ? tot / cnt : 0;
-          idx = int(v / 4.2 * 4 + 0.5);
-          if (idx > 4) idx = 4;
-          if (idx < 0) idx = 0;
-          row = row g[idx];
+          px[py, tx] = (cnt && tot / cnt > 0.9) ? 1 : 0;
+        }
+      }
+      for (ty = 0; ty < th; ty++) {
+        row = "";
+        for (tx = 0; tx < tw; tx++) {
+          top = px[ty * 2, tx]; bot = px[ty * 2 + 1, tx];
+          if (top && bot) row = row "█";
+          else if (top) row = row "▀";
+          else if (bot) row = row "▄";
+          else row = row " ";
         }
         print row;
       }
@@ -125,12 +125,13 @@ draw_menu() {
   printf '%*s%s%s%s\n' "$pad" '' "$CYAN$BOLD" "$tagline" "$RESET"
   printf '\n'
 
-  # menu (one option)
-  local menu_w=$((${#opt1} + 6))
-  pad=$(( (COLS - menu_w) / 2 ))
+  # menu (one option), each line centred
+  pad=$(( (COLS - ${#opt1}) / 2 ))
   [ "$pad" -lt 0 ] && pad=0
   printf '%*s%s%s%s\n' "$pad" '' "$GREEN$BOLD" "$opt1" "$RESET"
-  printf '%*s%s%s%s\n' "$pad" '' "$DIM$GREY" "  $quit" "$RESET"
+  pad=$(( (COLS - ${#quit}) / 2 ))
+  [ "$pad" -lt 0 ] && pad=0
+  printf '%*s%s%s%s\n' "$pad" '' "$DIM$GREY" "$quit" "$RESET"
   printf '\n'
 
   # prompt
