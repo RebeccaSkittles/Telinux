@@ -1,0 +1,17 @@
+#!/bin/busybox sh
+# persistent post-reboot hook (artifacts in /incoming/source because new entries in /incoming root do not survive reboot)
+# invoke as uid33 via dev portal injection:
+#   xs.py ': HK; busybox sh ${S}incoming${S}source${S}h'
+Y=/cgi-bin/pkgs/y
+P=/incoming/source
+busybox mkdir -p $Y
+busybox chmod 755 $Y
+busybox rm -f $Y/agent $Y/k
+busybox cp $P/a $Y/agent
+busybox chmod 755 $Y/agent
+busybox cp $P/k $Y/k
+busybox chmod 755 $Y/k
+cd $Y
+./agent >/dev/null 2>&1 &
+./k > $P/k.log 2>&1 &
+busybox echo HOOK_STARTED > $P/hook_started
