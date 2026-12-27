@@ -30,7 +30,7 @@ term_size() {
 build_icon() {
   term_size
   local avail_w=$(( COLS - 2 ))
-  local avail_h=$(( ROWS - 8 ))
+  local avail_h=$(( ROWS - 7 ))
   [ "$avail_h" -lt 6 ] && avail_h=6
   [ "$avail_w" -lt 20 ] && avail_w=20
 
@@ -61,8 +61,9 @@ build_icon() {
       if (H * s > avail_h) s = avail_h / H;
       if (s >= 1) { for (y = 1; y <= H; y++) print a[y]; exit; }
       th = int(H * s);
-      tw = int(W * s * 1.6);
+      tw = int(W * s * 2.0);
       if (tw > avail_w) tw = avail_w;
+      if (tw > W) tw = W;
       if (tw < 6) tw = 6;
       if (th < 4) th = 4;
       for (ty = 0; ty < th; ty++) {
