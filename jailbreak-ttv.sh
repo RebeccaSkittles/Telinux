@@ -8,10 +8,10 @@ export LC_ALL=en_US.UTF-8
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ICON_FILE="${SCRIPT_DIR}/telinux-icon-ascii.txt"
 
-# --- target device ---------------------------------------------------------
-BOX_IP="${BOX_IP:-10.0.2.18}"
-BOX_PASS="${ROKUDEV_PASS:-1234}"
-PORTAL="http://${BOX_IP}"
+# --- target device (set interactively at runtime; env can preset) ---------
+BOX_IP="${BOX_IP:-}"
+BOX_PASS="${ROKUDEV_PASS:-}"
+PORTAL=""
 
 # --- colours ---------------------------------------------------------------
 if [ -t 1 ]; then
@@ -177,7 +177,30 @@ inject_cmd() {
   curl -s -m 10 --digest -u "rokudev:$BOX_PASS" "$PORTAL/pkgs/out" 2>/dev/null || true
 }
 
+ask_target() {
+  term_size
+  printf '\033[H\033[2J'
+  printf '\n  %s%sTELINUX JAILBREAK%s\n\n' "$BOLD" "$GOLD" "$RESET"
+  if [ -z "$BOX_IP" ]; then
+    printf '  Device IP: '
+    IFS= read -r BOX_IP || return 1
+    BOX_IP="${BOX_IP// /}"
+  fi
+  if [ -z "$BOX_IP" ]; then
+    printf '\n  No IP entered.\n  Press any key to return.'
+    pause_key; return 1
+  fi
+  if [ -z "$BOX_PASS" ]; then
+    printf '  Developer password: '
+    IFS= read -rs BOX_PASS || return 1
+    printf '\n'
+  fi
+  PORTAL="http://${BOX_IP}"
+  return 0
+}
+
 run_jailbreak() {
+  ask_target || return 1
   term_size
   printf '\033[H\033[2J'
   local okc="$GREEN" badc="$RED$BOLD" i tag up rf
