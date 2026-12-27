@@ -3,6 +3,7 @@
 # TUI launcher for the Telstra TV 2 (4700TL) jailbreak.
 
 set -u
+export LC_ALL=en_US.UTF-8
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ICON_FILE="${SCRIPT_DIR}/telinux-icon-ascii.txt"
@@ -11,27 +12,10 @@ ICON_FILE="${SCRIPT_DIR}/telinux-icon-ascii.txt"
 if [ -t 1 ]; then
   RESET=$'\033[0m'; BOLD=$'\033[1m'; DIM=$'\033[2m'
   GOLD=$'\033[38;5;214m'; CYAN=$'\033[38;5;51m'; GREY=$'\033[38;5;245m'
-  RED=$'\033[38;5;203m'; GREEN=$'\033[38;5;114m'
+  GREEN=$'\033[38;5;114m'
 else
-  RESET=''; BOLD=''; DIM=''; GOLD=''; CYAN=''; GREY=''; RED=''; GREEN=''
+  RESET=''; BOLD=''; DIM=''; GOLD=''; CYAN=''; GREY=''; GREEN=''
 fi
-
-# --- load icon (trim trailing whitespace only) -----------------------------
-ICON=()
-if [ -f "$ICON_FILE" ]; then
-  while IFS= read -r line || [ -n "$line" ]; do
-    line="${line%"${line##*[![:space:]]}"}"
-    ICON+=("$line")
-  done < "$ICON_FILE"
-else
-  ICON=("  [ telinux-icon-ascii.txt not found ]  ")
-fi
-
-ICON_W=0
-for line in "${ICON[@]}"; do
-  [ "${#line}" -gt "$ICON_W" ] && ICON_W=${#line}
-done
-ICON_H=${#ICON[@]}
 
 term_size() {
   ROWS=$(tput lines 2>/dev/null || true)
@@ -40,34 +24,98 @@ term_size() {
   [[ "$COLS" =~ ^[0-9]+$ ]] || COLS=${COLUMNS:-80}
 }
 
-hr() {
-  local n=$1 ch=$2 out='' i
-  for ((i=0; i<n; i++)); do out+="$ch"; done
-  printf '%s' "$out"
+# --- build the icon for the current terminal size --------------------------
+# If the terminal is large enough, use telinux-icon-ascii.txt as-is.
+# Otherwise density-downscale the art to fit (rendered with ░▒▓█ blocks).
+build_icon() {
+  term_size
+  local avail_w=$(( COLS - 2 ))
+  local avail_h=$(( ROWS - 9 ))
+  [ "$avail_h" -lt 6 ] && avail_h=6
+  [ "$avail_w" -lt 20 ] && avail_w=20
+
+  ICON=()
+  local line
+  while IFS= read -r line; do
+    ICON+=("$line")
+  done < <(awk -v avail_w="$avail_w" -v avail_h="$avail_h" '
+    function dens(c) {
+      if (c == " ") return 0;
+      if (index(".,:;~-_`\"'"'"'", c) > 0) return 1;
+      if (index("=+<>", c) > 0) return 1.8;
+      if (c ~ /[0-9A-Z]/) return 3.2;
+      if (index("$@#%&8Q0O", c) > 0) return 4.2;
+      return 2.6;
+    }
+    {
+      line = $0;
+      sub(/[ \t\r]+$/, "", line);
+      a[NR] = line;
+      if (length(line) > W) W = length(line);
+    }
+    END {
+      H = NR;
+      if (H == 0) { print "[ icon missing ]"; exit; }
+      g[0] = " "; g[1] = "░"; g[2] = "▒"; g[3] = "▓"; g[4] = "█";
+      s = 1;
+      if (W > avail_w) s = avail_w / W;
+      if (H * s > avail_h) s = avail_h / H;
+      if (s >= 1) { for (y = 1; y <= H; y++) print a[y]; exit; }
+      tw = int(W * s); th = int(H * s);
+      if (tw < 4) tw = 4;
+      if (th < 3) th = 3;
+      for (y = 1; y <= H; y++) {
+        l = a[y]; n = length(l);
+        for (x = 1; x <= W; x++) {
+          c = (x <= n) ? substr(l, x, 1) : " ";
+          d[y, x] = dens(c);
+        }
+      }
+      for (ty = 0; ty < th; ty++) {
+        y0 = ty * H / th; y1 = (ty + 1) * H / th;
+        row = "";
+        for (tx = 0; tx < tw; tx++) {
+          x0 = tx * W / tw; x1 = (tx + 1) * W / tw;
+          tot = 0; cnt = 0;
+          for (yy = int(y0) + 1; yy <= int(y1 + 0.999999) && yy <= H; yy++)
+            for (xx = int(x0) + 1; xx <= int(x1 + 0.999999) && xx <= W; xx++) {
+              tot += d[yy, xx]; cnt++;
+            }
+          v = cnt ? tot / cnt : 0;
+          idx = int(v / 4.2 * 4 + 0.5);
+          if (idx > 4) idx = 4;
+          if (idx < 0) idx = 0;
+          row = row g[idx];
+        }
+        print row;
+      }
+    }' "$ICON_FILE")
+
+  ICON_W=0
+  for line in "${ICON[@]}"; do
+    [ "${#line}" -gt "$ICON_W" ] && ICON_W=${#line}
+  done
+  ICON_H=${#ICON[@]}
 }
 
 draw_menu() {
-  term_size
+  build_icon
   local tagline="T E L I N U X  ·  Telstra TV 2 (4700TL) jailbreak"
   local opt1="[ 1 ]  Start Jailbreak"
   local quit="q  quit"
-  local block_h=$(( ICON_H + 4 + 1 + 2 ))
+  local block_h=$(( ICON_H + 7 ))
   local top=$(( (ROWS - block_h) / 2 ))
   [ "$top" -lt 0 ] && top=0
-  local bottom=$(( ROWS - top - block_h ))
-  [ "$bottom" -lt 0 ] && bottom=0
+  local pad i
 
   printf '\033[H\033[2J'
-  local i
-  for ((i=0; i<top; i++)); do printf '\n'; done
+  for ((i = 0; i < top; i++)); do printf '\n'; done
 
-  # icon, horizontally centred
-  local pad
+  # icon, horizontally centred as a block (keep original relative spacing)
   pad=$(( (COLS - ICON_W) / 2 ))
   [ "$pad" -lt 0 ] && pad=0
   for line in "${ICON[@]}"; do
-    printf '%*s' "$pad" ''
-    printf '%s%s%s\n' "$GOLD" "$line" "$RESET"
+    printf '%*s%s%s%s\n' "$pad" '' "$GOLD" "$line" "$RESET"
   done
 
   # tagline
@@ -78,14 +126,14 @@ draw_menu() {
   printf '\n'
 
   # menu (one option)
-  local menu_w=$(( ${#opt1} + 6 ))
+  local menu_w=$((${#opt1} + 6))
   pad=$(( (COLS - menu_w) / 2 ))
   [ "$pad" -lt 0 ] && pad=0
-  printf '%*s%s%s  %s%s%s\n' "$pad" '' "$GREEN$BOLD" "$opt1" "" "$GREY" "" "$RESET"
+  printf '%*s%s%s%s\n' "$pad" '' "$GREEN$BOLD" "$opt1" "$RESET"
   printf '%*s%s%s%s\n' "$pad" '' "$DIM$GREY" "  $quit" "$RESET"
   printf '\n'
 
-  # prompt at bottom
+  # prompt
   local prompt="Select an option: "
   pad=$(( (COLS - ${#prompt}) / 2 ))
   [ "$pad" -lt 0 ] && pad=0
@@ -98,7 +146,7 @@ start_jailbreak() {
   local top=$(( (ROWS - 8) / 2 ))
   [ "$top" -lt 0 ] && top=0
   local i
-  for ((i=0; i<top; i++)); do printf '\n'; done
+  for ((i = 0; i < top; i++)); do printf '\n'; done
   printf '\n  %s%s[ * ]%s %sStarting the Telinux jailbreak...%s\n\n' '' "$GREEN$BOLD" "$RESET" "$BOLD" "$RESET"
   printf '  %sThis stage is not wired up yet — menu scaffold only.%s\n\n' "$DIM$GREY" "$RESET"
   printf '  %sPress any key to return to the menu.%s' "$GREY" "$RESET"
