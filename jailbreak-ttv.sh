@@ -65,27 +65,25 @@ build_icon() {
       if (tw > avail_w) tw = avail_w;
       if (tw < 6) tw = 6;
       if (th < 4) th = 4;
-      ph = th * 2;
-      for (py = 0; py < ph; py++) {
-        y0 = py * H / ph; y1 = (py + 1) * H / ph;
-        for (tx = 0; tx < tw; tx++) {
-          x0 = tx * W / tw; x1 = (tx + 1) * W / tw;
-          tot = 0; cnt = 0;
-          for (yy = int(y0) + 1; yy <= int(y1 + 0.999999) && yy <= H; yy++)
-            for (xx = int(x0) + 1; xx <= int(x1 + 0.999999) && xx <= W; xx++) {
-              tot += dens(substr(a[yy], xx, 1)); cnt++;
-            }
-          px[py, tx] = (cnt && tot / cnt > 0.9) ? 1 : 0;
-        }
-      }
       for (ty = 0; ty < th; ty++) {
+        y0 = ty * H / th; y1 = (ty + 1) * H / th;
         row = "";
         for (tx = 0; tx < tw; tx++) {
-          top = px[ty * 2, tx]; bot = px[ty * 2 + 1, tx];
-          if (top && bot) row = row "█";
-          else if (top) row = row "▀";
-          else if (bot) row = row "▄";
-          else row = row " ";
+          x0 = tx * W / tw; x1 = (tx + 1) * W / tw;
+          split("", cnt);
+          for (yy = int(y0) + 1; yy <= int(y1 + 0.999999) && yy <= H; yy++) {
+            l = a[yy]; n = length(l);
+            for (xx = int(x0) + 1; xx <= int(x1 + 0.999999) && xx <= W; xx++) {
+              c = (xx <= n) ? substr(l, xx, 1) : " ";
+              if (c != " ") cnt[c]++;
+            }
+          }
+          best = " "; bn = 0; bd = 0;
+          for (c in cnt) {
+            d = dens(c);
+            if (cnt[c] > bn || (cnt[c] == bn && d > bd)) { best = c; bn = cnt[c]; bd = d; }
+          }
+          row = row best;
         }
         print row;
       }
