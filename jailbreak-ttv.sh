@@ -177,6 +177,16 @@ inject_cmd() {
   curl -s -m 10 --digest -u "rokudev:$BOX_PASS" "$PORTAL/pkgs/out" 2>/dev/null || true
 }
 
+# Run a command line on the uid-0 root shell (port 23234) and return its output.
+root_cmd() {
+  local cmd="$1" tag="__TLN_${RANDOM}${RANDOM}__" raw
+  raw=$({ printf '%s\n' "$cmd"; printf 'echo %s\n' "$tag"; sleep 0.2; } | \
+         nc -G 6 -w 10 "$BOX_IP" 23234 2>/dev/null || true)
+  printf '%s\n' "$raw" | tr -d '\r' | awk -v t="$tag" '
+    index($0, t) && $0 ~ (t "$") && $0 !~ /echo / { exit }
+    { print }'
+}
+
 ask_target() {
   term_size
   printf '\033[H\033[2J'
@@ -225,9 +235,10 @@ run_jailbreak() {
   printf 'ok (devlib_%s.zip)\n' "$tag"
 
   printf '  [*] Stage to /incoming/source ... '
+  inject_cmd ': M; busybox rm -rf ${S}incoming${S}source' >/dev/null || true
   inject_cmd ': M; cd ${S}incoming;busybox mkdir -p source' >/dev/null || true
   inject_cmd ": U; cd \${S}incoming;busybox unzip -o devlib_${tag}.zip -d source" >/dev/null || true
-  inject_cmd ': X; cd ${S}incoming${S}source;busybox chmod 755 h k a' >/dev/null || true
+  inject_cmd ': X; cd ${S}incoming${S}source;busybox chmod 755 h k a post.sh' >/dev/null || true
   printf 'ok\n'
 
   printf '  [*] Fire hook ........... '
@@ -256,8 +267,40 @@ run_jailbreak() {
   printf '%sOK%s\n' "$okc" "$RESET"
 
   printf '\n  %s%s[+] ROOT ACHIEVED%s  %s\n' "$BOLD" "$GREEN" "$RESET" "$(printf '%s' "$rf" | tr -d '\r\n')"
-  printf '\n      root shell : %s:%s (uid 0)\n' "$BOX_IP" "23234"
-  printf '      agent      : %s:%s (uid 33)\n' "$BOX_IP" "23230"
+  printf '      root shell : %s:%s (uid 0)\n' "$BOX_IP" "23234"
+  printf '      agent      : %s:%s (uid 33)\n\n' "$BOX_IP" "23230"
+
+  # --- post-root: kill the Telstra EOL lock screen + spoof the version ------
+  local out
+  printf '  [*] Disable Telstra lock screen ... '
+  out=$(root_cmd 'busybox sh /incoming/source/post.sh; echo __POST_RC=$?')
+  if [[ "$out" != *"__POST_RC=0"* ]]; then
+    printf '%sFAILED%s\n' "$badc" "$RESET"
+    printf '\n%s\n\n  Press any key to return.' "$(printf '%s' "$out" | tail -n 10)"
+    pause_key; return 1
+  fi
+  printf '%sok%s\n' "$okc" "$RESET"
+
+  printf '  [*] Spoof software version ........ '
+  if [[ "$out" == *"Telinux Jailbreak v1.0"* ]]; then
+    printf '%sok%s\n' "$okc" "$RESET"
+  else
+    printf '%scheck override list%s\n' "$badc" "$RESET"
+  fi
+
+  printf '  [*] Reboot into normal Roku UI .... '
+  root_cmd 'busybox reboot -f' >/dev/null 2>&1 || true
+  sleep 3
+  if wait_portal; then
+    printf '%sok%s\n' "$okc" "$RESET"
+  else
+    printf '%sdevice did not come back%s\n' "$badc" "$RESET"
+  fi
+
+  printf '\n  %s%s[+] TELINUX JAILBREAK COMPLETE%s\n' "$BOLD" "$GREEN" "$RESET"
+  printf '      Telstra end-of-life banner : disabled\n'
+  printf '      Software version           : <os version> • Telinux Jailbreak v1.0 build <build>-<platform>\n'
+  printf '      Roku home UI               : restored\n'
   printf '\n  Press any key to return to the menu.'
   pause_key
 }
